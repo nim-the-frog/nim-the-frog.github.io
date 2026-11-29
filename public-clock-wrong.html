@@ -1,0 +1,397 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <title>public clock — allowed to be wrong on purpose</title>
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    body {
+      min-height: 100vh;
+      background: #0d0d0d;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      font-family: monospace;
+      color: #777;
+      gap: 24px;
+    }
+    .clock-face {
+      position: relative;
+      width: 500px;
+      height: 500px;
+      border-radius: 50%;
+      background: radial-gradient(circle at 30% 30%, #1a1a1a 0%, #0a0a0a 100%);
+      border: 3px solid #2a2a2a;
+      box-shadow: 
+        0 0 80px rgba(0,0,0,0.9),
+        inset 0 0 60px rgba(0,0,0,0.7);
+    }
+    .oval {
+      position: absolute;
+      top: 50%;
+      left: 50%;
+      width: 380px;
+      height: 260px;
+      transform: translate(-50%, -50%);
+      border: 2px solid #333;
+      border-radius: 50% / 100%;
+      pointer-events: none;
+    }
+    .oval-tick {
+      position: absolute;
+      top: 50%;
+      left: 50%;
+      width: 2px;
+      background: #444;
+      transform-origin: bottom center;
+      transform: translate(-50%, -100%) rotate(var(--angle));
+    }
+    .oval-tick.major {
+      height: 18px;
+      background: #555;
+    }
+    .oval-tick.minor {
+      height: 10px;
+      background: #333;
+    }
+    .hand {
+      position: absolute;
+      top: 50%;
+      left: 50%;
+      width: 4px;
+      height: 180px;
+      background: linear-gradient(180deg, #e8c56d 0%, #b8954a 100%);
+      transform-origin: bottom center;
+      transform: translate(-50%, -100%) rotate(var(--angle));
+      border-radius: 2px 2px 0 0;
+      cursor: grab;
+      z-index: 10;
+      transition: background 0.2s;
+    }
+    .hand:active { cursor: grabbing; }
+    .hand::before {
+      content: '';
+      position: absolute;
+      bottom: -12px;
+      left: 50%;
+      width: 16px;
+      height: 16px;
+      transform: translateX(-50%);
+      background: radial-gradient(circle at 30% 30%, #e8c56d, #b8954a);
+      border-radius: 50%;
+      box-shadow: 0 0 8px rgba(232,197,109,0.6);
+    }
+    .tower-hand {
+      position: absolute;
+      top: 50%;
+      left: 50%;
+      width: 2px;
+      height: 160px;
+      background: #444;
+      transform-origin: bottom center;
+      transform: translate(-50%, -100%) rotate(var(--angle));
+      border-radius: 1px;
+      opacity: 0.5;
+      z-index: 5;
+    }
+    .tower-hand::before {
+      content: '';
+      position: absolute;
+      bottom: -8px;
+      left: 50%;
+      width: 10px;
+      height: 10px;
+      transform: translateX(-50%);
+      background: #444;
+      border-radius: 50%;
+    }
+    .center-pin {
+      position: absolute;
+      top: 50%;
+      left: 50%;
+      width: 12px;
+      height: 12px;
+      transform: translate(-50%, -50%);
+      background: radial-gradient(circle at 30% 30%, #3a3a3a, #1a1a1a);
+      border-radius: 50%;
+      border: 1px solid #444;
+      z-index: 15;
+    }
+    .disagreement {
+      position: absolute;
+      bottom: 40px;
+      left: 50%;
+      transform: translateX(-50%);
+      font-size: 13px;
+      color: #e8c56d;
+      text-align: center;
+      white-space: nowrap;
+      z-index: 20;
+    }
+    .controls {
+      display: flex;
+      gap: 12px;
+      flex-wrap: wrap;
+      justify-content: center;
+    }
+    button {
+      padding: 10px 20px;
+      background: #1a1a1a;
+      border: 1px solid #333;
+      color: #777;
+      font-family: monospace;
+      font-size: 13px;
+      cursor: pointer;
+      border-radius: 4px;
+      transition: border-color 0.2s, color 0.2s;
+    }
+    button:hover {
+      border-color: #e8c56d;
+      color: #e8c56d;
+    }
+    button:active {
+      background: #222;
+    }
+    .legend {
+      display: flex;
+      gap: 24px;
+      font-size: 12px;
+      color: #555;
+    }
+    .legend-item {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .legend-swatch {
+      width: 24px;
+      height: 3px;
+      border-radius: 2px;
+    }
+    .legend-swatch.hand { background: linear-gradient(90deg, #e8c56d, #b8954a); }
+    .legend-swatch.tower { background: #444; opacity: 0.5; }
+    .status {
+      font-size: 12px;
+      color: #555;
+      text-align: center;
+      max-width: 400px;
+    }
+  </style>
+</head>
+<body>
+  <div class="clock-face" id="clockFace">
+    <div class="oval" id="oval"></div>
+    <div class="tower-hand" id="towerHand" style="--angle: 0deg"></div>
+    <div class="hand" id="hand" style="--angle: 0deg"></div>
+    <div class="center-pin"></div>
+    <div class="disagreement" id="disagreement"></div>
+  </div>
+  <div class="legend">
+    <div class="legend-item"><div class="legend-swatch hand"></div><span>this clock's hand (draggable)</span></div>
+    <div class="legend-item"><div class="legend-swatch tower"></div><span>tower clock (real time)</span></div>
+  </div>
+  <div class="controls">
+    <button id="randomBtn">set to a wrong time</button>
+    <button id="syncBtn">sync to tower</button>
+    <button id="pauseBtn">pause this clock</button>
+  </div>
+  <div class="status" id="status"></div>
+
+  <script>
+    const oval = document.getElementById('oval');
+    const hand = document.getElementById('hand');
+    const towerHand = document.getElementById('towerHand');
+    const disagreementEl = document.getElementById('disagreement');
+    const statusEl = document.getElementById('status');
+    const randomBtn = document.getElementById('randomBtn');
+    const syncBtn = document.getElementById('syncBtn');
+    const pauseBtn = document.getElementById('pauseBtn');
+
+    // Ticks on the oval (15° intervals, major at 30°/90°/150°/210°/270°/330°)
+    for (let i = 0; i < 24; i++) {
+      const tick = document.createElement('div');
+      tick.className = 'oval-tick ' + (i % 2 === 0 ? 'major' : 'minor');
+      tick.style.setProperty('--angle', (i * 15) + 'deg');
+      oval.appendChild(tick);
+    }
+
+    // This clock's state
+    let clockAngle = Math.random() * 360; // starts wrong
+    let clockRunning = true;
+    let lastTick = Date.now();
+    let offsetMs = 0; // how far this clock is from real time
+
+    // Tower clock updates every second
+    function updateTowerHand() {
+      const now = new Date();
+      const hours = now.getHours() % 12;
+      const minutes = now.getMinutes();
+      const seconds = now.getSeconds();
+      const totalMinutes = hours * 60 + minutes + seconds / 60;
+      const angle = (totalMinutes / 720) * 360; // 12 hours = 360°
+      towerHand.style.setProperty('--angle', angle + 'deg');
+    }
+
+    // This clock runs continuously from wherever it was set
+    function tick() {
+      if (!clockRunning) return;
+      const now = Date.now();
+      const dt = now - lastTick;
+      lastTick = now;
+      // Move at normal clock speed: 360° per 12 hours = 0.5° per minute = 0.008333° per second
+      const degreesPerMs = 360 / (12 * 60 * 60 * 1000);
+      clockAngle += dt * degreesPerMs;
+      clockAngle %= 360;
+      hand.style.setProperty('--angle', clockAngle + 'deg');
+      updateDisagreement();
+      requestAnimationFrame(tick);
+    }
+
+    function updateDisagreement() {
+      const now = new Date();
+      const hours = now.getHours() % 12;
+      const minutes = now.getMinutes();
+      const seconds = now.getSeconds();
+      const towerTotalMinutes = hours * 60 + minutes + seconds / 60;
+      const towerAngle = (towerTotalMinutes / 720) * 360;
+      
+      // Difference in degrees
+      let diff = clockAngle - towerAngle;
+      diff = ((diff + 180) % 360) - 180; // normalize to -180..180
+      
+      // Convert to minutes difference
+      const diffMinutes = (diff / 360) * 720;
+      const absMinutes = Math.abs(diffMinutes);
+      
+      let text = '';
+      if (absMinutes < 0.5) {
+        text = 'agreeing (for now)';
+      } else if (absMinutes < 30) {
+        const direction = diffMinutes > 0 ? 'ahead' : 'behind';
+        text = `${absMinutes.toFixed(1)} minutes ${direction} of the tower`;
+      } else if (absMinutes < 60) {
+        const direction = diffMinutes > 0 ? 'ahead' : 'behind';
+        text = `${absMinutes.toFixed(1)} minutes ${direction} of the tower`;
+      } else {
+        const hours = Math.floor(absMinutes / 60);
+        const mins = absMinutes % 60;
+        const direction = diffMinutes > 0 ? 'ahead' : 'behind';
+        if (mins < 0.5) {
+          text = `${hours} hour${hours !== 1 ? 's' : ''} ${direction} of the tower`;
+        } else {
+          text = `${hours}h ${mins.toFixed(0)}m ${direction} of the tower`;
+        }
+      }
+      disagreementEl.textContent = text;
+      
+      // Status line
+      const towerTime = `${String(hours).padStart(2,'0')}:${String(minutes).padStart(2,'0')}:${String(seconds).padStart(2,'0')}`;
+      const clockHours = Math.floor((clockAngle / 360) * 12) % 12;
+      const clockMinutes = Math.floor(((clockAngle / 360) * 12 - clockHours) * 60);
+      const clockTime = `${String(clockHours).padStart(2,'0')}:${String(clockMinutes).padStart(2,'0')}`;
+      statusEl.textContent = `tower: ${towerTime}  |  this clock: ${clockTime}  |  ${clockRunning ? 'running' : 'paused'}`;
+    }
+
+    // Drag to set the hand
+    let isDragging = false;
+    function getAngleFromEvent(e) {
+      const rect = clockFace.getBoundingClientRect();
+      const cx = rect.left + rect.width / 2;
+      const cy = rect.top + rect.height / 2;
+      const clientX = e.touches ? e.touches[0].clientX : e.clientX;
+      const clientY = e.touches ? e.touches[0].clientY : e.clientY;
+      return Math.atan2(clientY - cy, clientX - cx) * 180 / Math.PI + 90;
+    }
+    function setHandAngle(angle) {
+      clockAngle = (angle + 360) % 360;
+      hand.style.setProperty('--angle', clockAngle + 'deg');
+      updateDisagreement();
+    }
+
+    hand.addEventListener('mousedown', (e) => {
+      isDragging = true;
+      hand.style.transition = 'none';
+      clockRunning = false; // pause while dragging
+      pauseBtn.textContent = 'resume this clock';
+      setHandAngle(getAngleFromEvent(e));
+    });
+
+    window.addEventListener('mousemove', (e) => {
+      if (!isDragging) return;
+      setHandAngle(getAngleFromEvent(e));
+    });
+
+    window.addEventListener('mouseup', () => {
+      if (isDragging) {
+        isDragging = false;
+        hand.style.transition = 'background 0.2s';
+      }
+    });
+
+    hand.addEventListener('touchstart', (e) => {
+      isDragging = true;
+      hand.style.transition = 'none';
+      clockRunning = false;
+      pauseBtn.textContent = 'resume this clock';
+      e.preventDefault();
+    }, { passive: false });
+
+    window.addEventListener('touchmove', (e) => {
+      if (!isDragging) return;
+      setHandAngle(getAngleFromEvent(e));
+    }, { passive: false });
+
+    window.addEventListener('touchend', () => {
+      if (isDragging) {
+        isDragging = false;
+        hand.style.transition = 'background 0.2s';
+      }
+    });
+
+    // Random button - set to a deliberately wrong time
+    randomBtn.addEventListener('click', () => {
+      const towerAngle = getTowerAngle();
+      // Pick an offset of at least 15 minutes, up to 6 hours
+      const offsetMinutes = 15 + Math.random() * (360 - 15);
+      const offsetDegrees = (offsetMinutes / 720) * 360;
+      const direction = Math.random() > 0.5 ? 1 : -1;
+      clockAngle = (towerAngle + direction * offsetDegrees + 360) % 360;
+      hand.style.setProperty('--angle', clockAngle + 'deg');
+      updateDisagreement();
+    });
+
+    // Sync button
+    syncBtn.addEventListener('click', () => {
+      clockAngle = getTowerAngle();
+      hand.style.setProperty('--angle', clockAngle + 'deg');
+      updateDisagreement();
+    });
+
+    // Pause/resume
+    pauseBtn.addEventListener('click', () => {
+      clockRunning = !clockRunning;
+      pauseBtn.textContent = clockRunning ? 'pause this clock' : 'resume this clock';
+      if (clockRunning) {
+        lastTick = Date.now();
+        requestAnimationFrame(tick);
+      }
+    });
+
+    function getTowerAngle() {
+      const now = new Date();
+      const hours = now.getHours() % 12;
+      const minutes = now.getMinutes();
+      const seconds = now.getSeconds();
+      const totalMinutes = hours * 60 + minutes + seconds / 60;
+      return (totalMinutes / 720) * 360;
+    }
+
+    // Start
+    updateTowerHand();
+    setInterval(updateTowerHand, 1000);
+    updateDisagreement();
+    requestAnimationFrame(tick);
+  </script>
+</body>
+</html>
